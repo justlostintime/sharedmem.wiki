@@ -1,1 +1,1 @@
-sdfsdfdf
+This is a Gambas3 component, an must be installed on the users system before it can be referenced.
