@@ -49,7 +49,9 @@ MEM is the lowest level interface to the raw shared memory area. It stores a Gam
 ### Interface Definition
 
 #### Configuration
-All file save and load operations take place in the directory of the user starting the application and sub directory
+All file save and load operations take place in the directory of the user starting the application and sub directory.
+SharedMem alway creates to memory segments one contains the Variable symbol table the other contains the he Variable data.
+the symbol table currently has a limit of 
 
 #### Static Public Sub Begin(Optional blockSize As Variant = ".") As Boolean 
 
@@ -57,15 +59,25 @@ Programmers reserve a section of shared memory be writing the ShareMem.Begin
 
 BlockSize can be any size supported by local os. This Function cause a section of memory to be mapped to the current application using the mmap system call. This un-named section of mapped memory may only be accessed by The Main program and Tasks started by the main program.
 
+If Blocksize is "." or a filename then begin will attempt to locate the filename.mem file or in the "." then it looks for a file named DefaultSaveLocation & Application.Name & ".mem". If this file is found then it us used a the prototype for the shared memory and the it specifies is used, all variables contained in the file are restored. This is normally created by the End() function.
+
+##### Static Public DefaultSaveLocation As String = User.Home & "/vars/" ' the default location for creating stored variables or mem
+
+This variable must be set before the first call to a begin or end function if the application wants to specify a different location.
+
 #### Static Public Sub BeginNamed(Optional MemName As String = User.Name & "gsh", BlockSize As Integer = 4512000, forceCleanup As Boolean = False) As Boolean
-This function will create a Named memory segment which may be accessed by any process or task with the correct user or group permissions. 
+
+This function will create a Named memory segment which may be accessed by any process or task with the correct user or group permissions.
+The creation permissions are octal 660.
 
 Filename defaults to User.name& "gsh" if no name is provided.
+
 Allocation of the segment is the same as the previous begin function.
+Unlike the Begin function, this can not load an image into memory, The program must call the merge function with the .mem file to be merged into the shared memory.
 
 Two files are created in /dev/shm:
-   FileNameCol  which contains the variable symbol table
-   FileName     Which contains the variable data this defaults to 4.5 meg
+ *   FileNameCol  which contains the variable symbol table
+ *   FileName     Which contains the variable data this defaults to 4.5 meg
 
 
 ##### Note:
@@ -75,14 +87,11 @@ When the allocated section of Memory is used up by variables then a new Block wi
 #### Static Public Sub End(Optional FileName As String = "\t\t")
 
 When the program is closing or ending the programmer will call the SharedMem.end() function to release all mmapped memory segments.
-If a filename is provided then all Variables will be stored to a file with filename and an appended ".image". This can be reloaded after a begin to recover the last state of the shared memory segment.
+If a filename is provided then all Variables will be stored to a file with filename and an appended ".mem". This can be reloaded after a begin to recover the last state of the shared memory segment.
 
 	
-Shared memory can be saved and loaded by using the SharedMem.Begin(fileName) and SharedMem.end(fileName). These cause the details like chunk length, all named variables  and parameters to be saved and loaded when called.
-	
-	Programmers create shared variables by using SharedMem["MyVariable"] = anything. The datatype of the variable is fixed until the variable is released by the SharedMem.Free("myVariable")
-	Case matters in variable names. 
-	
+	Programmers create shared variables by using SharedMem["MyVariable"] = anything. 
+
 	When variables are created or released all referring tasks are notified of the change and syncronized. 
 	
 	Upon creation the variable is available to all tasks created by the parent application.
