@@ -26,10 +26,6 @@ curl -s --compressed "https://raw.githubusercontent.com/justlostintime/ppa/main/
 sudo curl -s --compressed -o /etc/apt/sources.list.d/gsh.list "https://raw.githubusercontent.com/justlostintime/ppa/main/ubuntu/gsh.list"
 sudo apt update
 ```
-
-
-
-
 ## Description
 
 In Short Shared memory is used to transfer data between Tasks/Processes in Gambas without using kernel buffer transfers and copies. Memory is accessed and modified directly by each task. Information is available and shared by all tasks as soon as it is changed. The access to each part of shared memory variables is protected form concurrent changes by semaphore locks. All tasks and objects can request to be notified of changes in real time.
@@ -44,7 +40,9 @@ SharedMem is the high level interface allowing direct interface to Gambas Native
 
 ### MEM
 
-MEM is the lowest level interface to the raw shared memory area. It stores a Gambas variable value into the memory area where ever the provided virtual address points. MEM also Handles the translation from 0 base offsets(Virtual Address) from start of the shared memory segment used by the program to the real memory address. MEM also sets the variable type as a leading byte before the data is stored. If A type is not provied by a program MEM will use the type of the values passed when storing data.
+MEM is the lowest level interface to the raw shared memory area. It stores a Gambas variable value into the memory area where ever the provided virtual address points. MEM also Handles the translation from 0 base offsets(Virtual Address) from start of the shared memory segment used by the program to the real memory address. MEM also sets the variable type as a leading byte before the data is stored. 
+
+If a type is not provided by a program MEM will use the type of the values passed when storing data.
 
 ### Interface Definition
 
@@ -53,20 +51,27 @@ All file save and load operations take place in the directory of the user starti
 SharedMem alway creates to memory segments one contains the Variable symbol table the other contains the he Variable data.
 the symbol table currently has a limit of 
 
-#### Static Public Sub Begin(Optional blockSize As Variant = ".") As Boolean 
-
+#### Begin()
+```
+Static Public Sub Begin(Optional blockSize As Variant = ".") As Boolean 
+```
 Programmers reserve a section of shared memory be writing the ShareMem.Begin
 
 BlockSize can be any size supported by local os. This Function cause a section of memory to be mapped to the current application using the mmap system call. This un-named section of mapped memory may only be accessed by The Main program and Tasks started by the main program.
 
 If Blocksize is "." or a filename then begin will attempt to locate the filename.mem file or in the "." then it looks for a file named DefaultSaveLocation & Application.Name & ".mem". If this file is found then it us used a the prototype for the shared memory and the it specifies is used, all variables contained in the file are restored. This is normally created by the End() function.
 
-##### Static Public DefaultSaveLocation As String = User.Home & "/vars/" ' the default location for creating stored variables or mem
-
+##### Default Save Location
+```
+Static Public DefaultSaveLocation As String = User.Home & "/vars/" ' the default location for creating stored variables or mem
+```
 This variable must be set before the first call to a begin or end function if the application wants to specify a different location.
 
-#### Static Public Sub BeginNamed(Optional MemName As String = User.Name & "gsh", BlockSize As Integer = 4512000, forceCleanup As Boolean = False) As Boolean
+#### BeginNamed()
 
+```
+Static Public Sub BeginNamed(Optional MemName As String = User.Name & "gsh", BlockSize As Integer = 4512000, forceCleanup As Boolean = False) As Boolean
+```
 This function will create a Named memory segment which may be accessed by any process or task with the correct user or group permissions.
 The creation permissions are octal 660.
 
@@ -84,8 +89,10 @@ Two files are created in /dev/shm:
 
 When the allocated section of Memory is used up by variables then a new Block will be allocated automatically.
 
-#### Static Public Sub End(Optional FileName As String = "\t\t")
-
+#### End()
+```
+Static Public Sub End(Optional FileName As String = "\t\t")
+```
 When the program is closing or ending the programmer will call the SharedMem.end() function to release all mmapped memory segments.
 If a filename is provided then all Variables will be stored to a file with filename and an appended ".mem". This can be reloaded after a begin to recover the last state of the shared memory segment.
 
