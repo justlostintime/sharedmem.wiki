@@ -1,5 +1,5 @@
 
-## Sharedmem Static Implementation Version 1
+## Sharedmem Static Implementation Version 1.0
 
 SharedMem and MEM are implemented as Static classes with  static functions.
  
