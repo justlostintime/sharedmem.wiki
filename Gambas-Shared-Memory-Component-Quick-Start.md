@@ -58,14 +58,14 @@ The named segment is deleted after the last process using it ends. Each Process 
 This interface does not require a begin or end call, everything is cleaned up when the assigned variable goes out of scope.
 
 The Memory segment is created as an object the interface Defined as:
-'''
+```
 Public Sub _new(Optional VarMemLength As Long = VarMemDefault,          ' defaults to 2MB
                          MemName As String = "",                        ' Defaults to "" local process and tasks only
                          MaxSymbols As Integer = MaxSymbolsDefault,     ' Defaults to 8000 symbols
                          LockTimeOut As Float = TimeOutDefault)         ' Defaults to 0.1 seconds
-'''
+```
 ## ShmMem UnNamed Memory
-'''
+```
 Public sub Main()
   dim MyMem as new ShmMem(4000000,"",50,0.001)
 ' or
@@ -83,14 +83,14 @@ Public sub Main()
     !Var3 &= "More stuff"
  End With
 end
-'''
+```
 
 ## ShmMem Named Memory
 
 The First instance to open the named memory creates it, every other process/App/Instance simply connects to it and uses it.
 The named segment is deleted after the last process using it ends.
 
-'''
+```
 Public sub Main()
   dim MyMem as new ShmMem(4000000,"MyStorage",50,0.001)
 ' or
@@ -108,4 +108,4 @@ Public sub Main()
     !Var3 &= "More stuff"
  End With
 end
-'''
+```
