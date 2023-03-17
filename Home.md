@@ -26,6 +26,10 @@ curl -s --compressed "https://raw.githubusercontent.com/justlostintime/ppa/main/
 sudo curl -s --compressed -o /etc/apt/sources.list.d/gsh.list "https://raw.githubusercontent.com/justlostintime/ppa/main/ubuntu/gsh.list"
 sudo apt update
 ```
+### How to clone the repository to use with the Gambas IDE
+```
+git clone https://github.com/justlostintime/sharedmem.git
+```
 ## Description
 
 In Short Shared memory is used to transfer data between Tasks/Processes in Gambas without using kernel buffer transfers and copies. Memory is accessed and modified directly by each task. Information is available and shared by all tasks as soon as it is changed. The access to each part of shared memory variables is protected form concurrent changes by semaphore locks. All tasks and objects can request to be notified of changes in real time.
