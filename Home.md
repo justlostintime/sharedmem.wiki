@@ -1,4 +1,6 @@
 # Gambas Shared Memory Component
+# NOTE
+The latest versions of shared memory require Gambas 3.18. 
 
 ## Overview
 
