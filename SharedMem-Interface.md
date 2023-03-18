@@ -5,20 +5,22 @@ SharedMem and MEM are implemented as Static classes with  static functions.
  
 ### SharedMem 
 
-SharedMem is the high level interface allowing direct interface to Gambas Native data Types Object etc. This interface manages the available memory and allocated blocks for variables, Memory is placed back into the memory pool as it is freed by changing the type of a variable or directly by freeing the variable programatically. Variables Are allocated a header and a data portion when created.
+SharedMem is the high level interface allowing direct interface to Gambas Native data Types, Object etc. This interface manages the available memory and allocated blocks for variables, Memory is placed back into the memory pool as it is freed by changing the type of a variable or directly by freeing the variable programatically. Variables are allocated a header and a data portion when created.
 
 ### MEM
 
 MEM is the lowest level interface to the raw shared memory area. It stores a Gambas variable value into the memory area where ever the provided virtual address points. MEM also Handles the translation from 0 base offsets(Virtual Address) from start of the shared memory segment used by the program to the real memory address. MEM also sets the variable type as a leading byte before the data is stored. 
+
+Virtual memory address refers to the offset in the allocated shared memory block. This was used so shared memory area could be remapped or mapped to different locations in an applications address space.
 
 If a type is not provided by a program MEM will use the type of the values passed when storing data.
 
 ### Interface Definition
 
 #### Configuration
-All file save and load operations take place in the directory of the user starting the application and sub directory.
-SharedMem alway creates to memory segments one contains the Variable symbol table the other contains the he Variable data.
-the symbol table currently has a limit of 
+All file save and load operations take place in the directory of the user starting the application and by default the ~/vars sub directory.
+SharedMem alway creates two memory segments one contains the Variable symbol table the other contains the he Variable data.
+the symbol table currently has a limit of 1.5 meg divided by the size of a symol table entry. Approx 5900 entries.
 
 #### Begin()
 ```
