@@ -1,5 +1,5 @@
 
-## Sharedmem Static Implementation Version 3.18.2
+## Sharedmem Static Implementation Version 3.24.7
 
 SharedMem and MEM are implemented as Static classes with  static functions.
  
@@ -20,7 +20,9 @@ If a type is not provided by a program MEM will use the type of the values passe
 #### Configuration
 All file save and load operations take place in the directory of the user starting the application and by default the ~/vars sub directory.
 SharedMem always creates two memory segments one contains the Variable symbol table the other contains the he Variable data.
-the symbol table currently has a limit of 1.5 meg divided by the size of a symbol table entry. Approx 5900 entries.
+The symbol table area defaults to 1.5 meg (CollectMemLen, set it before Begin or BeginNamed). It holds two copies of the
+table: a change is written into the copy not in use and then made current in one step, so a process that dies while
+it saves the table never leaves it half written. Each copy has half the area, approx 2900 entries with the default size.
 
 #### Begin()
 ```
@@ -56,9 +58,31 @@ Two files are created in /dev/shm:
  *   FileName     Which contains the variable data this defaults to 4.5 meg
 
 
+A segment made by an older version of the library, with an other format, is refused with the error
+"Memory Database Signature is invalid Expected:3192 Got:3191 ...". End the programs using it, or remove it
+(forceCleanup = True, gsh -C for gsh).
+
 ##### Note:
 
-When the allocated section of Memory is used up by variables then a new Block will be allocated automatically.
+A named segment does not grow. When its variables use it up, the assignment raises
+"SharedMem is full, the named shared memory ... has n bytes, start it with a larger size". Start it with
+a larger BlockSize. Memory made with Begin() still grows: a new block is allocated automatically.
+
+##### Locks and processes that end
+
+Every change takes a lock in the shared memory. The locks are robust process shared mutexes: when a process
+is killed while it holds one, the next process to lock takes it over (it prints "SharedMem: a process ended
+while it held the lock, recovered in ...") and reloads the symbol table. A process waits up to 30 seconds
+for a live holder, then the call raises "Race condition sharedmem.name, another process held the lock for 30 seconds".
+
+Every process using a named segment holds a shared file lock on it. The last one to call End(), or to end,
+removes the two /dev/shm files. A process that crashes is no longer counted.
+
+#### Errors
+
+Assigning a variable, SharedMem["MyVariable"] = value, raises the error when the value can not be stored,
+for example when the memory is full. Reading a variable that does not exist prints
+"Sharedmem._get error: Symbol not found 'name'" and returns Null.
 
 #### End()
 ```
@@ -92,7 +116,8 @@ When called this function will release all allocated variables and clear the sym
 	This returns  true if it worked. Timeouts can be -1 = notify of every change forever, 0 = one shot notify of next change, > 0 = one shot notify only before timeout
 	
 	The function name defaults to MyVariable_changed(value as variant). this may be over ridden by an explicit function passed at creation of notify
-	Notify funtion are executed in real time thru a signal 31. So should do as little as possible when called.
+	Notify funtion are executed in real time thru signal 16, from inside the signal handler. So should do as little as possible when called.
+	The function gets the value and the variable name, for a private variable the plain name ("path", not "path@tag").
 	
 	The object [passed ] is ussually ME, but can be any object.
 	
@@ -126,11 +151,51 @@ When called this function will release all allocated variables and clear the sym
   Only single dimension arrays are supported
   
   Sample program
-  
-  
-  
-  
-  
-  
-	
-	
+
+
+#### Private variables
+
+A private name gives each process tree its own copy of a variable: the process that sets the tag, and every
+program it starts, see one copy, another tree has its own. gsh uses it for $path and the variables given to setsync.
+```
+Static Public Sub SetPrivate(Names As String[], Tag As String)   ' Names are private under Tag, an empty Tag turns it off
+Static Public Sub AddPrivate(Name As String)                     ' one more private name for this tree
+Static Public PrivateTag As String                               ' the tag of this tree, "" when none
+Static Public Sub PrivateName(Symbol As String) As String        ' the stored name: name@tag for a private name
+Static Public Sub PlainName(sName As String) As String           ' name@tag of this tree back to name
+Static Public Sub FreePrivate()                                  ' free this tree's copies, when the tag owner ends
+Static Public Sub FreeStalePrivate()                             ' free the copies of trees whose tag pid is gone
+```
+A private copy is stored as name@tag. Every call that takes a variable name maps it, so the program uses the
+plain name. Variables() and For Each show this tree's copy under the plain name and hide the copies of other trees.
+The tag and the names are exported in the environment (SHAREDMEM_PRIVATE_TAG, SHAREDMEM_PRIVATE): a program
+started from the process picks them up when it loads the library. Each tree records its names in the
+variable #private@tag, so FreePrivate also frees names a child added.
+```
+SharedMem.BeginNamed("myapp")
+SharedMem["path"] = "/usr/bin"                          ' the shared value
+SharedMem.SetPrivate(["path"], CStr(Application.Id))    ' path is now private to this process and its children
+SharedMem["path"] = "/opt/a"                            ' stored as path@pid, the shared value is unchanged
+Print SharedMem["path"]                                 ' prints /opt/a
+Print SharedMem.Variables("pa*").Join(",")              ' prints path
+SharedMem.FreePrivate()                                 ' before End
+SharedMem.End()
+```
+
+#### Environment backed variables
+
+An env backed name is the environment variable of each process, nothing is stored in the shared memory.
+gsh uses it for $pwd.
+```
+Static Public Sub SetEnvBacked(Name As String, EnvName As String)
+Static Public Sub IsEnvBacked(Name As String) As Boolean
+```
+Reading the name returns Env[EnvName]. Writing it sets Env[EnvName]. For PWD a write also checks the
+directory, changes to it and sets OLDPWD, a relative directory is taken from the current one. The list is
+exported in the environment (SHAREDMEM_ENVVARS), programs started from the process use it too.
+```
+SharedMem.SetEnvBacked("pwd", "PWD")
+Print SharedMem["pwd"]          ' the directory of this process
+SharedMem["pwd"] = "/tmp"       ' changes the directory of this process
+Print Env["PWD"]                ' prints /tmp
+```

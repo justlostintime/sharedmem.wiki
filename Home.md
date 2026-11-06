@@ -15,7 +15,7 @@ The Static Interface uses the same notation : SharedMem.MyVar = 1 .... etc.
 
 There is no requirement to declare a variable before use.
 
-All variables access is fully re-entrant and protected by semaphores. 
+All variables access is fully re-entrant and protected by robust process shared locks, a process killed while it holds one does not block the others. 
 
 All Shared memory variables are dynamic and the type may be changed on the fly with one exception. You may not change the type of a variable for which a task/process has asked to be notified when a change occurs.
 
