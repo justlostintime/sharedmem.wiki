@@ -1,5 +1,5 @@
 
-## Sharedmem Static Implementation Version 3.24.9
+## Sharedmem Static Implementation Version 3.24.13
 
 SharedMem and MEM are implemented as Static classes with  static functions.
  
@@ -43,7 +43,8 @@ This variable must be set before the first call to a begin or end function if th
 #### BeginNamed()
 
 ```
-Static Public Sub BeginNamed(Optional MemName As String = User.Name & "gsh", BlockSize As Integer = 4512000, forceCleanup As Boolean = False) As Boolean
+Static Public Sub BeginNamed(Optional MemName As String = User.Name & "gsh", BlockSize As Integer = 4512000, forceCleanup As Boolean = False, ImageFile As String = "") As Boolean
+Static Public CreatedSegment As Boolean                ' True when the last BeginNamed created the segment
 ```
 This function will create a Named memory segment which may be accessed by any process or task with the correct user or group permissions.
 The creation permissions are octal 660.
@@ -51,7 +52,16 @@ The creation permissions are octal 660.
 Filename defaults to User.name& "gsh" if no name is provided.
 
 Allocation of the segment is the same as the previous begin function.
-Unlike the Begin function, this can not load an image into memory, The program must call the merge function with the .mem file to be merged into the shared memory. This is done to allow different application to load a private dataset as needed into the shared region of memory.
+ImageFile is the image to load when this process creates the segment. It is merged before any other process
+can open the segment: the others wait until it is loaded, then use the segment as it is, they do not load it again.
+Leave it empty to start with an empty segment, or call Merge() later to load a private dataset into it.
+Deciding from outside whether to load the image, for example by checking for the /dev/shm file, races with the
+last process ending: the new one can skip the image and get a new empty segment.
+```
+SharedMem.BeginNamed("myapp", 4512000, False, "myapp.mem")   ' the first process loads ~/vars/myapp.mem
+Print SharedMem.CreatedSegment                               ' True in the process that created the segment
+Print SharedMem["greeting"]                                  ' a variable from the image, in every process
+```
 
 Two files are created in /dev/shm:
  *   FileNameCol  which contains the variable symbol table
@@ -75,8 +85,20 @@ is killed while it holds one, the next process to lock takes it over (it prints 
 while it held the lock, recovered in ...") and reloads the symbol table. A process waits up to 30 seconds
 for a live holder, then the call raises "Race condition sharedmem.name, another process held the lock for 30 seconds".
 
+A process that finds the lock taken retries it briefly before it sleeps: a holder keeps it a few
+microseconds, retrying is faster than sleeping and being woken up.
+
 Every process using a named segment holds a shared file lock on it. The last one to call End(), or to end,
 removes the two /dev/shm files. A process that crashes is no longer counted.
+
+#### Storage and speed
+
+A string or object is kept in a storage block of a multiple of 1024 bytes. A new value that fits the block is written in
+place: only the shared memory changes, the other processes read the value from there and keep their copy of the
+symbol table. A value that grows past its block gets a new block, and the symbol table is saved, as it is when a
+variable is created, freed or renamed. Each saved table makes every other process reload the whole table at its next
+access, so many processes creating and freeing many variables at the same time is slow; rewriting variables is fast.
+Len() reads the current length from the shared memory.
 
 #### Errors
 
@@ -89,7 +111,23 @@ for example when the memory is full. Reading a variable that does not exist prin
     Static Public Sub End(Optional FileName As String = "\t\t")
 ```
 When the program is closing or ending the programmer will call the SharedMem.end() function to release all mmapped memory segments.
-If a filename is provided then all Variables will be stored to a file with filename and an appended ".mem". This can be reloaded after a begin to recover the last state of the shared memory segment. A "." may be used causing the file to be created using the default name and location.
+If a filename is provided then all Variables are stored to that file, in DefaultSaveLocation when it has no
+directory. This can be reloaded with Merge(), or with BeginNamed(..., ImageFile), to recover the last state of the
+shared memory segment. A "." may be used causing the file to be created using the default name and location,
+DefaultSaveLocation & Application.Name & ".mem".
+
+The image holds every variable of the segment, also the ones other processes made, and is written while holding the
+lock, so no process changes a variable meanwhile. It is written to file.tmp.pid and renamed over the file: a process
+reading the image, or another saving it at the same time, never sees a half written file.
+
+#### Sync() and Restore()
+```
+    Static Public Sub Sync(Optional Symbol As String = ".", filename As String = ".") As Boolean
+    Static Public Sub Restore(Optional Symbol As String = "", filename As String = "") As Boolean
+```
+Sync(".", filename) saves all the variables, as End does, without ending. Restore(".", filename) ends and begins
+again from the image. With a Symbol name they write or read that one variable (WriteVarTo, ReadVarFrom).
+The filename: a name is used and remembered, "." is the default Application.mem, "" is the last file used.
 
 #### ClearMem()
 ```
