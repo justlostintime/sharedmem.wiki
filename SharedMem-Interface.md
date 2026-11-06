@@ -1,5 +1,5 @@
 
-## Sharedmem Static Implementation Version 3.24.7
+## Sharedmem Static Implementation Version 3.24.9
 
 SharedMem and MEM are implemented as Static classes with  static functions.
  
@@ -115,9 +115,31 @@ When called this function will release all allocated variables and clear the sym
 	
 	This returns  true if it worked. Timeouts can be -1 = notify of every change forever, 0 = one shot notify of next change, > 0 = one shot notify only before timeout
 	
-	The function name defaults to MyVariable_changed(value as variant). this may be over ridden by an explicit function passed at creation of notify
-	Notify funtion are executed in real time thru signal 16, from inside the signal handler. So should do as little as possible when called.
-	The function gets the value and the variable name, for a private variable the plain name ("path", not "path@tag").
+	The function name defaults to MyVariable_changed(Value As Variant, Name As String). this may be over ridden by an explicit function passed at creation of notify
+	The function gets the new value and the variable name, for a private variable the plain name ("path", not "path@tag").
+
+	The notify function is called by the Gambas event loop, as an event: as soon as another process changes the variable,
+	while the program is in a Wait or back in the event loop. Each waiting process has a pipe,
+	/dev/shm/sharedmem-notify-pid, that the changing process writes a byte to; the program watches it. Nothing runs inside
+	a signal handler. A program that is busy and not in the event loop gets the call at its next SharedMem read, write
+	or Exist, or when it calls SharedMem.CheckNotify(). The pipe is removed by End, or by the next change when the process
+	was killed. A process of a version before 3.24.9 gets signal 16 instead.
+```
+' a class Watcher with:
+'   Public Sub counter_changed(Value As Variant, Name As String)
+'     Print Name; " is now "; Value
+'   End
+
+SharedMem.BeginNamed("myapp")
+SharedMem["counter"] = 0
+Dim w As New Watcher
+SharedMem.NotifyChange("counter", w, -1)        ' calls w.counter_changed on every change
+For i As Integer = 1 To 300
+  Wait 0.01                                     ' the event loop calls counter_changed as soon as another process changes counter
+Next
+SharedMem.NotifyCancel("counter", w)
+SharedMem.End()
+```
 	
 	The object [passed ] is ussually ME, but can be any object.
 	
