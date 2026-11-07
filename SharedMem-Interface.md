@@ -1,5 +1,5 @@
 
-## Sharedmem Static Implementation Version 3.24.13
+## Sharedmem Static Implementation Version 3.24.15
 
 SharedMem and MEM are implemented as Static classes with  static functions.
  
@@ -31,6 +31,26 @@ Static Public Sub Begin(Optional blockSize As Variant = ".") As Boolean
 Programmers reserve a section of shared memory for the application by calling ShareMem.Begin
 
 BlockSize can be any size supported by local os. This Function cause a section of memory to be mapped to the current application using the mmap system call. This un-named section of mapped memory may only be accessed by The Main program and Tasks started by the main program.
+
+##### Memory that grows
+
+When its variables use up the memory, Begin() memory grows by BlockSize, as many times as needed. The memory is an
+unnamed memfd file mapped shared, so Tasks forked by the program share it: growing extends the file, then the
+mapping (mremap). Before version 3.24.15 it was an anonymous shared mapping, which can not grow: writing past its
+first size failed with "Illegal memory access".
+```
+SharedMem.Begin(20000)                      ' 20000 bytes to start with
+For i = 1 To 1001
+  SharedMem["Var" & CStr(i)] = i            ' the memory grows when it is full
+Next
+Print SharedMem.Count                       ' 1003: the 1001 variables, #newvar and notifylist
+SharedMem.End()
+```
+Growing may move the memory to another address. Variables use offsets, so they are not affected, but a real address
+taken before, with RealAddress() or PhysicalAddress(), is not valid after the memory grew. Get it again right before using it.
+
+A Task forked before the memory grew still has the old, smaller mapping, it can not use the new part. When Tasks share
+the memory, start Begin() with a BlockSize large enough before forking them.
 
 If Blocksize is "." or a filename then begin will attempt to locate the filename.mem file or if the "." then it looks for a file named DefaultSaveLocation & Application.Name & ".mem". If this file is found then it us used a the prototype for the shared memory size and contents. When a ZFilename or "." is specified all variables contained in the file are restored. This is normally created by the End() function.
 
@@ -76,7 +96,7 @@ A segment made by an older version of the library, with an other format, is refu
 
 A named segment does not grow. When its variables use it up, the assignment raises
 "SharedMem is full, the named shared memory ... has n bytes, start it with a larger size". Start it with
-a larger BlockSize. Memory made with Begin() still grows: a new block is allocated automatically.
+a larger BlockSize. Memory made with Begin() grows, see Memory that grows.
 
 ##### Locks and processes that end
 
