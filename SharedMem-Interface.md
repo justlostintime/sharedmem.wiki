@@ -139,10 +139,46 @@ written and read back by each process to its own variable, added up over all pro
 | String of 15 characters | 97,000 | 58,000 |
 | Integer, written by all 4 to one variable | 302,000 | 361,000 |
 
+#### Storing objects
+
+Arrays and Collections are stored as they are. Any other object is stored with Gambas object serialization,
+Write As Object, which calls the _write method of its class, and read back by _read. The simplest way to give
+a class those methods is to inherit SharedClass:
+```
+' Gambas class file, MyRecord
+Inherits SharedClass
+
+Public Name As String = ""
+Public Count As Integer = 0
+Public Tags As String[] = []
+```
+```
+Dim r As New MyRecord
+r.Name = "first"
+r.Count = 3
+SharedMem["record"] = r                ' a copy of r is stored
+Dim r2 As MyRecord = SharedMem["record"]
+Print r2.Name; " "; r2.Count           ' first 3
+```
+SharedClass saves every public variable and property of the object that is not static, by name, with
+Write As Variant: numbers, strings, dates, arrays and Collections, and objects that can be written that way.
+Methods and constants are not saved. Reading sets the fields by name and skips a saved field the class does not
+have any more, so a class can gain or lose fields between the program that saved and the one that reads.
+A class can write its own _write(hFile As File) and _read(hFile As File) instead.
+
+A stored object is a copy: changing r does not change SharedMem["record"], assign it again to store the change.
+File and Stream objects can not be stored ("SharedMem Unsupported data type").
+
+Before version 3.24.24 SharedClass saved no fields at all: _write stopped at the first method of the class. An
+object stored then, or saved in an image or variable file then, reads back with the default values of its
+class. Those files still load, the variables after the object are read correctly.
+
 #### Errors
 
 Assigning a variable, SharedMem["MyVariable"] = value, raises the error when the value can not be stored,
-for example when the memory is full. Reading a variable that does not exist prints
+for example when the memory is full. Nothing is lost then: a new variable is not made and leaves no memory in
+use, and a variable whose new value of the same type does not fit keeps its old value. A new value of another
+type replaces the variable: the old one is freed first, when the new one does not fit the variable is gone. Reading a variable that does not exist prints
 "Sharedmem._get error: Symbol not found 'name'" and returns Null.
 
 #### End()
