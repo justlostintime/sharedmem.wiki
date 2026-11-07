@@ -48,7 +48,7 @@ SharedMem.Begin(20000)                      ' 20000 bytes to start with
 For i = 1 To 1001
   SharedMem["Var" & CStr(i)] = i            ' the memory grows when it is full
 Next
-Print SharedMem.Count                       ' 1003: the 1001 variables, #newvar and notifylist
+Print SharedMem.Count                       ' 1004: the 1001 variables, #newvar, #notifyq and notifylist
 SharedMem.End()
 ```
 Growing may move the memory to another address. Variables use offsets, so they are not affected, but a real address
@@ -175,6 +175,7 @@ The filename: a name is used and remembered, "." is the default Application.mem,
     Static Public Sub ClearMem()
 ```
 When called this function will release all allocated variables and clear the symbol table for all active applications or tasks referring to this shared memory segment.
+It keeps the variables the notifications use: #newvar, #notifyq and notifylist.
 
 #### DumpMem()
 ```
@@ -198,11 +199,26 @@ When called this function will release all allocated variables and clear the sym
 	The function gets the new value and the variable name, for a private variable the plain name ("path", not "path@tag").
 
 	The notify function is called by the Gambas event loop, as an event: as soon as another process changes the variable,
-	while the program is in a Wait or back in the event loop. Each waiting process has a pipe,
-	/dev/shm/sharedmem-notify-pid, that the changing process writes a byte to; the program watches it. Nothing runs inside
-	a signal handler. A program that is busy and not in the event loop gets the call at its next SharedMem read, write
-	or Exist, or when it calls SharedMem.CheckNotify(). The pipe is removed by End, or by the next change when the process
-	was killed. A process of a version before 3.24.9 gets signal 16 instead.
+	while the program is in a Wait or back in the event loop. Nothing runs inside a signal handler. A program that is
+	busy and not in the event loop gets the call at its next SharedMem read, write or Exist, or when it calls
+	SharedMem.CheckNotify(). Only a change made after NotifyChange is reported.
+
+	How it works, since version 3.24.21: each waiting process has a queue of events in the shared memory, listed in the
+	variable #notifyq, and a pipe, /dev/shm/sharedmem-notify-pid, that it watches. The process changing a watched
+	variable puts an event on the queue of each waiting process, pointing to the variable in the symbol table, and
+	writes the key C into their pipes; for a new variable the event and the key are N. The waiting process takes its
+	events and calls the notify functions of exactly those variables, with their current value. A variable changed
+	several times before the process looks gets one call with the last value. A queue holds 1024 events; when it is
+	full the oldest is dropped, and after dropped changes the process checks the write time of every variable it
+	waits for, so no change is missed. The queue and the pipe are removed by End, or by the next process that starts
+	waiting when the process was killed. A process of a version before 3.24.21 is woken the old way, through the
+	notifylist, and one before 3.24.9 gets signal 16.
+
+	NotifyNew(Object, Optional FunctionName) asks to be told of every variable made by an assignment,
+	SharedMem["name"] = value, in any process. The function, newvar_created(Value As Variant, Name As String) by
+	default, is called once for each new variable with its value and name. Variables the library makes for itself are
+	not reported. NotifyNewCancel(Object) stops it. When more than 1024 events wait in the queue, the oldest new
+	variables are not reported and the program prints "SharedMem NotifyNew: n new variables were not reported".
 
 	A Task is a forked process: when it calls NotifyChange it gets its own pipe, the notify functions of the main program
 	and of the Task are called each in their own process. MyTask.Wait() blocks without running the event loop, the main
@@ -225,6 +241,21 @@ For i As Integer = 1 To 300
   Wait 0.01                                     ' the event loop calls counter_changed as soon as another process changes counter
 Next
 SharedMem.NotifyCancel("counter", w)
+SharedMem.End()
+```
+```
+' a class NewWatcher with:
+'   Public Sub newvar_created(Value As Variant, Name As String)
+'     Print "made "; Name; " = "; Value
+'   End
+
+SharedMem.BeginNamed("myapp")
+Dim nw As New NewWatcher
+SharedMem.NotifyNew(nw)                         ' calls nw.newvar_created for each variable made in any process
+For i As Integer = 1 To 300
+  Wait 0.01
+Next
+SharedMem.NotifyNewCancel(nw)
 SharedMem.End()
 ```
 	
