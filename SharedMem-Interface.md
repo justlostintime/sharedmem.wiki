@@ -123,6 +123,11 @@ A string or object is kept in a storage block of a multiple of 1024 bytes. A new
 place: only the value in the shared memory changes. A value that grows past its block gets a new block, and the
 variable's slot in the symbol table is rewritten. Len() reads the current length from the shared memory.
 
+How full the memory is: SharedMem.SizeMem, FreeMem and UsedMem, in bytes, 0 outside a session.
+```
+Print SharedMem.FreeMem; " free of "; SharedMem.SizeMem; ", "; SharedMem.UsedMem; " used"
+```
+
 Each process keeps the variables it used in a cache. Finding a cached variable takes no lock: three reads from its slot
 tell if it is still the same variable with the same record. Only a variable another process freed, made again or moved
 to a new block is read from the table again, and only that one. So many processes creating and freeing variables at
@@ -489,7 +494,10 @@ because other classes of the library use them; a program does not need them.
 
 | Member | Description |
 |---|---|
-| `used() As Integer` | Bytes of variable memory allocated so far. |
+| `SizeMem As Long` | Read only. Bytes of variable memory in all, from the first variable block to the end, the control header excluded. Memory made by Begin grows when it is full, SizeMem with it. |
+| `FreeMem As Long` | Read only. Bytes not in use: the memory never allocated plus the freed blocks waiting to be used again. Read under the lock. |
+| `UsedMem As Long` | Read only. Bytes the variables take now, SizeMem - FreeMem. |
+| `used() As Integer` | Bytes from the first variable block to the end of the last one allocated; freed blocks in between still count, UsedMem does not count them. |
 | `CollectMemLen As Integer` | Size of the symbol table segment, 1512000 by default; set it before Begin. |
 | `SymbolTableDefaultLength As Integer` | Memory size Begin uses when its image file is missing. |
 | `ShmAlloc(MemSize As Integer) As Pointer`, `ShmTryAlloc(MemSize As Integer) As Pointer` | Allocate a raw block, MemSize including the AllocHeaderLen header, and return its offset. ShmAlloc raises when the memory is full, ShmTryAlloc returns Null and sets LastAllocError. The caller holds the lock. |
