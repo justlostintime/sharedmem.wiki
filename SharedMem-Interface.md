@@ -48,7 +48,7 @@ SharedMem.Begin(20000)                      ' 20000 bytes to start with
 For i = 1 To 1001
   SharedMem["Var" & CStr(i)] = i            ' the memory grows when it is full
 Next
-Print SharedMem.Count                       ' 1004: the 1001 variables, #newvar, #notifyq and notifylist
+Print SharedMem.Count                       ' 1003: the 1001 variables, #newvar and #notifyq
 SharedMem.End()
 ```
 Growing may move the memory to another address. Variables use offsets, so they are not affected, but a real address
@@ -175,7 +175,7 @@ The filename: a name is used and remembered, "." is the default Application.mem,
     Static Public Sub ClearMem()
 ```
 When called this function will release all allocated variables and clear the symbol table for all active applications or tasks referring to this shared memory segment.
-It keeps the variables the notifications use: #newvar, #notifyq and notifylist.
+It keeps the variables the notifications use: #newvar and #notifyq.
 
 #### DumpMem()
 ```
@@ -203,16 +203,20 @@ It keeps the variables the notifications use: #newvar, #notifyq and notifylist.
 	busy and not in the event loop gets the call at its next SharedMem read, write or Exist, or when it calls
 	SharedMem.CheckNotify(). Only a change made after NotifyChange is reported.
 
-	How it works, since version 3.24.21: each waiting process has a queue of events in the shared memory, listed in the
-	variable #notifyq, and a pipe, /dev/shm/sharedmem-notify-pid, that it watches. The process changing a watched
-	variable puts an event on the queue of each waiting process, pointing to the variable in the symbol table, and
-	writes the key C into their pipes; for a new variable the event and the key are N. The waiting process takes its
+	How it works: each waiting process has a queue of events in the shared memory, listed in the variable #notifyq,
+	and a pipe, /dev/shm/sharedmem-notify-pid, that it watches. Each variable has in its symbol table slot the list
+	of the processes waiting for it: NotifyChange adds the process, NotifyCancel, the end of a one shot wait and End
+	take it out, and the list goes with the variable when it is freed. The process changing a variable puts an event
+	on the queue of each process in its list, pointing to the variable in the symbol table, and writes the key C into
+	their pipes. A new variable gives the event and the key N to the processes in the list of #newvar, the ones that
+	called NotifyNew. The waiting process takes its
 	events and calls the notify functions of exactly those variables, with their current value. A variable changed
 	several times before the process looks gets one call with the last value. A queue holds 1024 events; when it is
 	full the oldest is dropped, and after dropped changes the process checks the write time of every variable it
 	waits for, so no change is missed. The queue and the pipe are removed by End, or by the next process that starts
-	waiting when the process was killed. A process of a version before 3.24.21 is woken the old way, through the
-	notifylist, and one before 3.24.9 gets signal 16.
+	waiting when the process was killed; after that, each variable drops the killed process from its list at its next
+	change. The processes that share notifications must all use a version with these queues: the notifylist and
+	signal 16 of earlier versions are gone.
 
 	NotifyNew(Object, Optional FunctionName) asks to be told of every variable made by an assignment,
 	SharedMem["name"] = value, in any process. The function, newvar_created(Value As Variant, Name As String) by
