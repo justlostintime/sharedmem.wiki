@@ -1,5 +1,5 @@
 
-## Sharedmem Static Implementation Version 3.24.15
+## Sharedmem Static Implementation Version 3.24
 
 SharedMem and MEM are implemented as Static classes with  static functions.
  
@@ -48,7 +48,7 @@ SharedMem.Begin(20000)                      ' 20000 bytes to start with
 For i = 1 To 1001
   SharedMem["Var" & CStr(i)] = i            ' the memory grows when it is full
 Next
-Print SharedMem.Count                       ' 1003: the 1001 variables, #newvar and #notifyq
+Print SharedMem.Count                       ' 1004: the 1001 variables, #newvar, #delnotifyq and #notifyq
 SharedMem.End()
 ```
 Growing may move the memory to another address. Variables use offsets, so they are not affected, but a real address
@@ -175,7 +175,7 @@ The filename: a name is used and remembered, "." is the default Application.mem,
     Static Public Sub ClearMem()
 ```
 When called this function will release all allocated variables and clear the symbol table for all active applications or tasks referring to this shared memory segment.
-It keeps the variables the notifications use: #newvar and #notifyq.
+It keeps the variables the notifications use: #newvar, #delnotifyq and #notifyq.
 
 #### DumpMem()
 ```
@@ -209,7 +209,8 @@ It keeps the variables the notifications use: #newvar and #notifyq.
 	take it out, and the list goes with the variable when it is freed. The process changing a variable puts an event
 	on the queue of each process in its list, pointing to the variable in the symbol table, and writes the key C into
 	their pipes. A new variable gives the event and the key N to the processes in the list of #newvar, the ones that
-	called NotifyNew. The waiting process takes its
+	called NotifyNew; a freed variable gives the key D to the processes in the list of #delnotifyq, the ones that
+	called NotifyDeleted, and its event carries the name, the slot of a freed variable may be used again at once. The waiting process takes its
 	events and calls the notify functions of exactly those variables, with their current value. A variable changed
 	several times before the process looks gets one call with the last value. A queue holds 1024 events; when it is
 	full the oldest is dropped, and after dropped changes the process checks the write time of every variable it
@@ -222,7 +223,13 @@ It keeps the variables the notifications use: #newvar and #notifyq.
 	SharedMem["name"] = value, in any process. The function, newvar_created(Value As Variant, Name As String) by
 	default, is called once for each new variable with its value and name. Variables the library makes for itself are
 	not reported. NotifyNewCancel(Object) stops it. When more than 1024 events wait in the queue, the oldest new
-	variables are not reported and the program prints "SharedMem NotifyNew: n new variables were not reported".
+	variables are not reported and the program prints "SharedMem notify: n new or deleted variables were not reported".
+
+	NotifyDeleted(Object, Optional FunctionName) asks to be told of every variable freed, SharedMem.Free("name"),
+	ClearMem, or a Rename that replaces a variable, in any process. The function, var_deleted(Name As String) by
+	default, is called once for each one with its name, the plain name for a private variable. Replacing a value of
+	another type, Merge and ReadVarFrom free the old variable to make it again at once: that is not reported.
+	NotifyDelCanceled(Object) stops it. A deleted event takes 1 to 9 queue entries, by the length of the name.
 
 	A Task is a forked process: when it calls NotifyChange it gets its own pipe, the notify functions of the main program
 	and of the Task are called each in their own process. MyTask.Wait() blocks without running the event loop, the main
@@ -260,6 +267,21 @@ For i As Integer = 1 To 300
   Wait 0.01
 Next
 SharedMem.NotifyNewCancel(nw)
+SharedMem.End()
+```
+```
+' a class DelWatcher with:
+'   Public Sub var_deleted(Name As String)
+'     Print Name; " was freed"
+'   End
+
+SharedMem.BeginNamed("myapp")
+Dim dw As New DelWatcher
+SharedMem.NotifyDeleted(dw)                     ' calls dw.var_deleted for each variable freed in any process
+For i As Integer = 1 To 300
+  Wait 0.01
+Next
+SharedMem.NotifyDelCanceled(dw)
 SharedMem.End()
 ```
 	
@@ -343,3 +365,116 @@ Print SharedMem["pwd"]          ' the directory of this process
 SharedMem["pwd"] = "/tmp"       ' changes the directory of this process
 Print Env["PWD"]                ' prints /tmp
 ```
+
+### Reference: the public interface of SharedMem
+
+Every member is static: SharedMem.Begin(), SharedMem["name"] and so on. A name is not case sensitive. For a
+private name (SetPrivate) the functions taking a name use this tree's copy. Functions marked internal are public
+because other classes of the library use them; a program does not need them.
+
+#### Session
+
+| Member | Description |
+|---|---|
+| `Begin(Optional BlockSize As Variant = ".") As Boolean` | Unnamed memory, shared with the Tasks forked after it. A number is the size in bytes; the memory grows by that size when it is full. A file name, or "." for DefaultSaveLocation & Application.Name & ".mem", loads that image; when it is missing SymbolTableDefaultLength is used. Raises "Already in Begin-end session" when called twice. |
+| `BeginNamed(Optional MemName As String = User.Name & "gsh", MemSize As Integer = 4512000, ForceCleanup As Boolean = False, ImageFile As String = "") As Boolean` | Named memory /dev/shm/MemName and MemNameCol, shared by any process that opens the same name. MemSize is used by the process that creates it, the others map what it made. ForceCleanup removes the files first. ImageFile is merged by the creating process before any other can open the segment. |
+| `End(Optional FileName As String)` | Ends the session: cancels this process's notifications, saves an image when FileName is given ("." for the default name), and removes the segment when this was its last process. |
+| `isActive() As Boolean` | True between Begin and End. |
+| `CreatedSegment As Boolean` | True when this process created the named segment. |
+| `BeginError As String` | Why the last Begin failed, for example an invalid memory signature. |
+| `Version As String` | The library version, read only. |
+
+#### Variables
+
+| Member | Description |
+|---|---|
+| `SharedMem["name"]`, `SharedMem["name", index]` | Read or write a variable; the second form reads or writes an element of an array or buffer. Writing a value of another type frees the variable and makes it again, refused while a process waits for it. Reading a missing name prints "Sharedmem._get error: Symbol not found" and returns Null. (_get and _put) |
+| `SharedMem.name`, `SharedMem!name` | The same for a name that is a valid identifier. (_unknown and _property) |
+| `For Each sName In SharedMem` | The names of the variables, a snapshot taken when the loop starts. (_next) |
+| `Exist(Symbol As String) As Boolean` | True when the variable exists. |
+| `free(SymbolKey As String, Optional bLock As Boolean = True, bNotify As Boolean = True) As Boolean` | Frees the variable and its storage, False when it does not exist. bLock False: the caller holds the lock. bNotify False: no NotifyDeleted event, for a variable made again at once. |
+| `Rename(Symbol As String, NewName As String, Optional Force As Boolean = False)` | Renames a variable. Raises when NewName exists, unless Force: then that variable is freed first. The waits on the variable end with its old name. |
+| `ClearMem()` | Frees every variable except #newvar, #delnotifyq and #notifyq. |
+| `Count As Long`, `length() As Integer` | The number of variables. |
+| `Variables(Optional Filter As String = "*") As String[]` | The names matching the Like filter, as this process sees them: its private names plain, other trees' private copies hidden, env backed names included. |
+| `VariableList() As String` | All stored names, separated by " , ". |
+| `Vars As Collection` | A Collection of every variable's value by name, read when it is called. |
+| `Len(Symbol As String) As Integer` | The length of the stored value; for a string its current length. |
+| `AsObject(Symbol As String) As Variant` | The SharedMemSymbol of a simple variable, the managing object of a Buffer or Element. |
+| `Element(RootVar As Variant, Symbol As String, Index As Integer, DataType As Integer, Optional iLen As Integer = -1) As Element` | Makes the variable Symbol, a typed view at offset Index into the buffer RootVar. SharedMem["Symbol"] reads and writes it under the lock, the returned Element without it. |
+| `NamedAlloc(Symbol As String, MemSize As Integer, MyObject As Variant) As Pointer` | Makes a variable that is a raw block of MemSize bytes, managed by MyObject (a Buffer). |
+
+#### Notifications
+
+| Member | Description |
+|---|---|
+| `NotifyChange(Symbol As String, NotifyObject As Object, Optional iTimeOut As Long = -1, FunctionName As String = "") As Boolean` | Calls NotifyObject.FunctionName(Value, Name), Symbol & "_changed" by default, when Symbol is changed by any process. iTimeOut -1 (Repeat): every change; 0 (Once): the next change only. |
+| `NotifyCancel(Symbol As String, NotifyObject As Object)` | Ends a NotifyChange wait; Null as NotifyObject ends the first wait on Symbol. |
+| `NotifyNew(NotifyObject As Object, Optional FunctionName As String = "") As Boolean` | Calls FunctionName(Value, Name), newvar_created by default, once for each variable made by an assignment in any process. |
+| `NotifyNewCancel(NotifyObject As Object)` | Ends NotifyNew. |
+| `NotifyDeleted(NotifyObject As Object, Optional FunctionName As String = "") As Boolean` | Calls FunctionName(Name), var_deleted by default, once for each variable freed in any process. |
+| `NotifyDelCanceled(NotifyObject As Object)` | Ends NotifyDeleted. |
+| `CheckNotify()` | Calls the notify functions of the events that came in, for a program that waits without the event loop and without SharedMem calls. |
+| `NotifyList() As String[]` | The waits of this process: variable, timeout, last write time, pid, function, class. |
+| `NotifyWaiting() As String[]` | For each variable some process waits for: name, type, number of waiting processes, then this process's waits on it. |
+| `Repeat`, `Once` | The constants -1 and 0 for iTimeOut. |
+
+#### Files and images
+
+| Member | Description |
+|---|---|
+| `Sync(Optional Symbol As String = ".", FileName As String = ".") As Boolean` | Symbol ".": saves every variable to an image, as End does, without ending. A name: writes that variable (WriteVarTo). |
+| `Save(Optional Symbol As String = ".", FileName As String = "") As Boolean` | The same as Sync. |
+| `Restore(Optional Symbol As String = "", FileName As String = "") As Boolean` | "" or ".": ends and begins again from the image. A name: reads that variable (ReadVarFrom). |
+| `Merge(Optional FileName As String = ".") As Boolean` | Adds the variables of an image, replacing those of the same name. Names starting with # are never loaded. |
+| `WriteVarTo(Symbol As String, Optional FileName As Variant = "", bSync As Boolean = False) As Integer` | Writes one variable with its type and size to a file, DefaultSaveLocation & Symbol by default, or to an open File. |
+| `ReadVarFrom(Symbol As String, Optional FileName As Variant = "", bSync As Boolean = False) As Integer` | Reads a variable written by WriteVarTo, under the name Symbol; a variable of that name is replaced. FileName may be another variable's file, "stdin" or an open File. |
+| `write(wFile As File, Symbol As String, Optional iLength As Integer = 0) As Integer` | Writes the raw value, no type or size, iLength bytes (0: all) to wFile, returns the bytes written. |
+| `read(rFile As File, Symbol As String, Optional iLength As Integer = 0) As Integer` | Reads raw bytes from rFile into the value, returns the bytes read. |
+| `SetDefaultDirectory(LocationName As String)` | Sets DefaultSaveLocation, making the directory when it is missing. |
+| `DefaultSaveLocation As String` | Where files without a directory go, ~/vars/ by default. |
+| `LastMemorySync As String` | The last image file used. |
+
+#### Private and env backed names
+
+| Member | Description |
+|---|---|
+| `SetPrivate(Names As String[], Tag As String)` | Makes Names private to this process and its children, stored as name@Tag. An empty Tag turns it off. |
+| `AddPrivate(Name As String)` | Adds one private name, also for programs started later. |
+| `FreePrivate()` | Frees this tree's private copies; the process that made the tag calls it before End. |
+| `FreeStalePrivate()` | Frees the private copies of trees whose root process is gone. |
+| `PrivateName(Symbol As String) As String` | The stored name: name@tag for a private name, else the name. |
+| `PlainName(sName As String) As String` | The name to show: this tree's name@tag as name. |
+| `PrivateTag As String` | The tag set by SetPrivate. |
+| `SetEnvBacked(Name As String, EnvName As String)` | Makes Name the environment variable EnvName of each process, see Environment backed variables. |
+| `IsEnvBacked(Name As String) As Boolean` | True when Name is env backed. |
+
+#### Memory and diagnostics
+
+| Member | Description |
+|---|---|
+| `used() As Integer` | Bytes of variable memory allocated so far. |
+| `CollectMemLen As Integer` | Size of the symbol table segment, 1512000 by default; set it before Begin. |
+| `SymbolTableDefaultLength As Integer` | Memory size Begin uses when its image file is missing. |
+| `ShmAlloc(MemSize As Integer) As Pointer`, `ShmTryAlloc(MemSize As Integer) As Pointer` | Allocate a raw block, MemSize including the AllocHeaderLen header, and return its offset. ShmAlloc raises when the memory is full, ShmTryAlloc returns Null and sets LastAllocError. The caller holds the lock. |
+| `ShmFree(MemoryPointer As Pointer)` | Frees a raw block; the caller holds the lock. |
+| `ShmFreeChk(DataSize As Integer) As Pointer` | A free block of at least DataSize bytes taken from the free list, Null when there is none. |
+| `ListAllBlocks() As Pointer[]`, `ListFreeBlocks() As Pointer[]`, `ListFreeBlockLen() As Integer[]` | The allocated blocks, the free blocks and their lengths. |
+| `_varptr(Symbol As String) As Pointer`, `RealAddress(Symbol As String) As Pointer` | The offset, or the mapped address, of a variable's data. Memory that grows may move: use a real address at once. |
+| `PhysicalAddress(OffsetAddress As Pointer) As Pointer` | The mapped address of an offset. |
+| `GetVarByAddress(Addr As Long) As String` | The variable whose block starts at Addr, name:data for its storage block. |
+| `_print(Optional ShortForm As Boolean = False)`, `PrintSummary()` | Print the memory layout, the blocks and the variables, or only the totals. |
+| `DumpMem(mPointer As Pointer, IntLength As Integer, Optional Filename As String)` | Writes IntLength bytes from offset mPointer to a file, ~/Desktop/dumpfile.ghex by default. |
+| `DataTypes As String[]` | The type names by Gambas type number. |
+| `LockError`, `LastAddError`, `LastAllocError` As String | Why the last lock, table add or allocation failed. |
+| `NamedMemName As String`, `NamedMemHandle`, `NamedMemCollectionHandle` As Integer | The named segment of this process and its file handles. |
+
+#### Internal
+
+`SymbolTable` (the shared table), `UserMem` and `ColMem` (the two segments), `TableLock()` and `TableUnlock()`
+(the recursive lock), `Add(LSymbol As SharedMemSymbol) As Boolean`, `_Symbol(Symbol As String) As SharedMemSymbol`,
+`_varLen(Symbol As String) As Integer`, `_write`, `_read` and `_serialize` (the image format), `DoInit()`, `_init()`,
+`MemoryAddress`, `MemSigConst`, `key`, the header offsets (`AllocHeaderLen`, `LenOffset`, `WaitOffset`,
+`LastWriteOffset`, `DataOffset`, `ArrayDefOffset`, `ArrayLenOffset`, `SharedMemoryControlHeader`,
+`SharedMemoryControlLength`), and the enum `ShmTypeStd, ShmTypeAry, ShmTypeBuf, ShmTypeElement`.
+
