@@ -20,9 +20,14 @@ If a type is not provided by a program MEM will use the type of the values passe
 #### Configuration
 All file save and load operations take place in the directory of the user starting the application and by default the ~/vars sub directory.
 SharedMem always creates two memory segments one contains the Variable symbol table the other contains the he Variable data.
-The symbol table area defaults to 1.5 meg (CollectMemLen, set it before Begin or BeginNamed). It holds two copies of the
-table: a change is written into the copy not in use and then made current in one step, so a process that dies while
-it saves the table never leaves it half written. Each copy has half the area, approx 2900 entries with the default size.
+The symbol table area defaults to 1.5 meg (CollectMemLen, set it before Begin or BeginNamed). The table is shared by
+every process using the segment: a hash table of 512 byte slots, one variable in each, approx 2950 variables with the
+default size. A variable name has 1 to 127 characters and is not case sensitive. Creating, freeing or renaming a
+variable writes only its own slot. A variable appears to the other processes only once its slot is complete, so a
+process that dies while it writes one never leaves the table half written.
+
+A segment made by a version before 3.24.14, with the old table, can not be used: Begin and BeginNamed fail with
+"Memory Database Signature is invalid". End the programs using it, or remove it (gsh -C for the gsh segment).
 
 #### Begin()
 ```
@@ -106,7 +111,8 @@ while it held the lock, recovered in ...") and reloads the symbol table. A proce
 for a live holder, then the call raises "Race condition sharedmem.name, another process held the lock for 30 seconds".
 
 A process that finds the lock taken retries it briefly before it sleeps: a holder keeps it a few
-microseconds, retrying is faster than sleeping and being woken up.
+microseconds, retrying is faster than sleeping and being woken up. Reads take the lock too, so a value is never read
+half written. A read or a write finds its variable before it takes the lock, and holds the lock only to copy the value.
 
 Every process using a named segment holds a shared file lock on it. The last one to call End(), or to end,
 removes the two /dev/shm files. A process that crashes is no longer counted.
@@ -114,11 +120,24 @@ removes the two /dev/shm files. A process that crashes is no longer counted.
 #### Storage and speed
 
 A string or object is kept in a storage block of a multiple of 1024 bytes. A new value that fits the block is written in
-place: only the shared memory changes, the other processes read the value from there and keep their copy of the
-symbol table. A value that grows past its block gets a new block, and the symbol table is saved, as it is when a
-variable is created, freed or renamed. Each saved table makes every other process reload the whole table at its next
-access, so many processes creating and freeing many variables at the same time is slow; rewriting variables is fast.
-Len() reads the current length from the shared memory.
+place: only the value in the shared memory changes. A value that grows past its block gets a new block, and the
+variable's slot in the symbol table is rewritten. Len() reads the current length from the shared memory.
+
+Each process keeps the variables it used in a cache. Finding a cached variable takes no lock: three reads from its slot
+tell if it is still the same variable with the same record. Only a variable another process freed, made again or moved
+to a new block is read from the table again, and only that one. So many processes creating and freeing variables at
+the same time stay fast, and a write never makes the other processes reload anything.
+
+Every read and write takes the one lock of the segment, so processes that access variables all the time share it.
+Four processes together do only a little more than one alone, and for strings, which copy their characters while
+holding the lock, four processes together do less than one alone. Measured on one machine, values per second
+written and read back by each process to its own variable, added up over all processes:
+
+| | 1 process | 4 processes |
+|---|---|---|
+| Integer | 164,000 | 224,000 |
+| String of 15 characters | 97,000 | 58,000 |
+| Integer, written by all 4 to one variable | 302,000 | 361,000 |
 
 #### Errors
 
@@ -136,7 +155,9 @@ directory. This can be reloaded with Merge(), or with BeginNamed(..., ImageFile)
 shared memory segment. A "." may be used causing the file to be created using the default name and location,
 DefaultSaveLocation & Application.Name & ".mem".
 
-The image holds every variable of the segment, also the ones other processes made, and is written while holding the
+The image holds every variable of the segment, also the ones other processes made, except the variables whose name
+starts with #: those are kept by the library and the programs for the running session, they are never saved to an
+image and never loaded from one. It is written while holding the
 lock, so no process changes a variable meanwhile. It is written to file.tmp.pid and renamed over the file: a process
 reading the image, or another saving it at the same time, never sees a half written file.
 
@@ -182,6 +203,14 @@ When called this function will release all allocated variables and clear the sym
 	a signal handler. A program that is busy and not in the event loop gets the call at its next SharedMem read, write
 	or Exist, or when it calls SharedMem.CheckNotify(). The pipe is removed by End, or by the next change when the process
 	was killed. A process of a version before 3.24.9 gets signal 16 instead.
+
+	A Task is a forked process: when it calls NotifyChange it gets its own pipe, the notify functions of the main program
+	and of the Task are called each in their own process. MyTask.Wait() blocks without running the event loop, the main
+	program gets no call while it waits there. Wait for the Task with a loop instead:
+
+	    While MyTask.Running
+	      Wait 0.05
+	    Wend
 ```
 ' a class Watcher with:
 '   Public Sub counter_changed(Value As Variant, Name As String)

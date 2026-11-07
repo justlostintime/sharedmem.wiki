@@ -7,7 +7,7 @@ This is a Gambas3 component, an must be installed on the users system before it 
 Public sub main()
   with sharedmem
 
-    .begin(1512000)      ' allocate an area of 1.5 meg, Symbol table size is always 1.5meg about 800 symbols
+    .begin(1512000)      ' allocate an area of 1.5 meg, the symbol table is 1.5 meg by default, about 2950 variables
     !Var1 = 1
     inc !Var1
     !Var1 += 23
